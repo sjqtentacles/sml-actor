@@ -118,6 +118,22 @@ val ask       : 'msg ref_ -> ('reply mailbox -> 'msg) -> 'reply
 - Built entirely on the existing `sml-chan` API — the vendored `sml-chan` is
   **unmodified**.
 
+## Example
+
+`make example` builds and runs [`examples/demo.sml`](examples/demo.sml), which
+drives a counter actor through `tell`/`run`/`ask`, swaps behavior with
+`become`, exercises `supervise`'s exception-swallowing restart, and reads back
+a FIFO mailbox with the low-level `send`/`recv` API (output is byte-identical
+under MLton and Poly/ML):
+
+```
+counter total = 11
+become log = [first,second,second]
+supervise log = [5]
+supervise alive = true
+mailbox recv = [1,2,3]
+```
+
 ## Tests
 
 ```sh
