@@ -89,6 +89,7 @@ val become    : 'msg ref_ -> 'msg behavior -> unit
 val stop      : 'msg ref_ -> unit
 val isAlive   : 'msg ref_ -> bool
 val run       : unit -> unit
+exception NoReply
 val ask       : 'msg ref_ -> ('reply mailbox -> 'msg) -> 'reply
 ```
 
@@ -100,6 +101,12 @@ val ask       : 'msg ref_ -> ('reply mailbox -> 'msg) -> 'reply
   (**run to quiescence**). This is fully deterministic and single-threaded.
 - Messages an actor sends to itself (or to others) **during** `run` are picked
   up in later passes of the same `run`.
+- `ask` runs the scheduler until quiescence and raises `NoReply` if the target
+  is stopped or did not answer. Inside a behavior it runs the *other* actors;
+  the asking actor starts its next message only after the current one is done,
+  so asking yourself also raises `NoReply`.
+- `system ()` stops every actor spawned so far: later `tell`s to them are
+  dropped and `isAlive` is `false`.
 
 ## Scope and limitations
 

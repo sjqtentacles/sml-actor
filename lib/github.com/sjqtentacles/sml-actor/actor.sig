@@ -18,7 +18,8 @@ sig
   type 'msg ref_                                   (* actor handle *)
   type 'msg behavior = 'msg ref_ -> 'msg -> unit   (* handle one message *)
 
-  val system  : unit -> unit                       (* reset scheduler state *)
+  val system  : unit -> unit                       (* reset scheduler state;
+                                                      stops existing actors *)
   val spawn   : 'msg behavior -> 'msg ref_
   val tell    : 'msg ref_ -> 'msg -> unit          (* enqueue a message *)
   val self    : 'msg ref_ -> 'msg ref_
@@ -33,6 +34,13 @@ sig
   val supervise : 'msg behavior -> 'msg ref_
 
   (* ask/reply: build a message from a fresh one-shot reply mailbox, `tell`
-     it to the target, run to quiescence, and return the reply. *)
+     it to the target, run to quiescence, and return the reply. Raises
+     `NoReply` if there is none by then: the target is stopped, or it did not
+     answer.
+
+     `ask` may be called from inside a behavior. The asking actor handles no
+     other message until its behavior returns, so an actor that asks itself
+     (directly, or through an actor that asks it back) gets `NoReply`. *)
+  exception NoReply
   val ask : 'msg ref_ -> ('reply mailbox -> 'msg) -> 'reply
 end
