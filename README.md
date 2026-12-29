@@ -103,8 +103,12 @@ val ask       : 'msg ref_ -> ('reply mailbox -> 'msg) -> 'reply
   up in later passes of the same `run`.
 - `ask` runs the scheduler until quiescence and raises `NoReply` if the target
   is stopped or did not answer. Inside a behavior it runs the *other* actors;
-  the asking actor starts its next message only after the current one is done,
-  so asking yourself also raises `NoReply`.
+  the asking actor starts its next message only after the current one is done.
+  Only when the reply cannot arrive otherwise (an actor asks itself, or two
+  actors ask each other) do waiting actors handle queued messages early.
+- An unsupervised actor that raises during an `ask` inside a behavior does not
+  disturb the asker if the reply still arrives: the exception escapes the
+  outermost `run` after that behavior is done. Without a reply, `ask` raises it.
 - `system ()` stops every actor spawned so far: later `tell`s to them are
   dropped and `isAlive` is `false`.
 

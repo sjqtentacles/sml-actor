@@ -38,9 +38,15 @@ sig
      `NoReply` if there is none by then: the target is stopped, or it did not
      answer.
 
-     `ask` may be called from inside a behavior. The asking actor handles no
-     other message until its behavior returns, so an actor that asks itself
-     (directly, or through an actor that asks it back) gets `NoReply`. *)
+     `ask` may be called from inside a behavior. The asking actor handles its
+     next message only after that behavior returns, with one exception: if no
+     other actor can make progress and there is still no reply, actors that are
+     waiting in an `ask` handle their queued messages early. So an actor may ask
+     itself, or an actor that asks it back.
+
+     If an unsupervised actor raises during such an `ask` and there is no reply,
+     `ask` raises that exception. If there is a reply, `ask` returns it, and the
+     outermost `run` raises the exception once the current behavior is done. *)
   exception NoReply
   val ask : 'msg ref_ -> ('reply mailbox -> 'msg) -> 'reply
 end
