@@ -122,5 +122,105 @@ struct
     val () = A.run ()       (* must not propagate the exception *)
     val () = checkBool "supervised actor still alive" (true, A.isAlive sup)
     val () = checkIntList "messages seen (incl crashed)" ([3, 2, 1], !seen)
+
+    val () = section "ask inside a behavior"
+    fun askInside (spawn : int A.behavior -> int A.ref_) =
+      let
+        val () = A.system ()
+        val log = ref ([] : string list)
+        fun say s = log := s :: !log
+        val server : int A.mailbox A.ref_ =
+          A.spawn (fn _ => fn rep => (say "serve"; A.send rep 7))
+        val asker = spawn (fn _ => fn k =>
+          ( say ("start" ^ Int.toString k)
+          ; if k = 1 then say ("got" ^ Int.toString (A.ask server (fn r => r))) else ()
+          ; say ("end" ^ Int.toString k)))
+      in
+        A.tell asker 1; A.tell asker 2; A.run (); List.rev (!log)
+      end
+    val expected = ["start1", "serve", "got7", "end1", "start2", "end2"]
+    val () = checkStringList "asker finishes its message first" (expected, askInside A.spawn)
+    val () = checkStringList "same when supervised" (expected, askInside A.supervise)
+
+    (* a behavior that raises must not leave its actor marked as busy *)
+    val () = A.system ()
+    val after = ref 0
+    val frail : int A.ref_ =
+      A.spawn (fn _ => fn k => if k = 0 then raise Fail "boom" else after := k)
+    val () = A.tell frail 0
+    val () = A.tell frail 5
+    val () = checkRaises "unsupervised failure escapes run" A.run
+    val () = A.run ()
+    val () = checkInt "actor still handles messages after it" (5, !after)
+
+    val () = section "ask without a reply"
+    fun noReply f = (ignore (f ()); false) handle A.NoReply => true | _ => false
+    val () = A.system ()
+    val dead : int A.mailbox A.ref_ = A.spawn (fn _ => fn _ => ())
+    val () = check "silent target raises NoReply" (noReply (fn () => A.ask dead (fn r => r)))
+    val () = A.stop dead
+    val () = check "stopped target raises NoReply" (noReply (fn () => A.ask dead (fn r => r)))
+
+    val () = section "ask answered by a waiting actor"
+    val () = A.system ()
+    val got = ref 0
+    val narcissist : int A.mailbox option A.ref_ =
+      A.spawn (fn me => fn NONE => got := A.ask me SOME
+                         | SOME rep => A.send rep 1)
+    val () = A.tell narcissist NONE
+    val () = A.run ()
+    val () = checkInt "asking yourself" (1, !got)
+    val () = A.system ()
+    val got = ref 0
+    val peer : int A.mailbox option A.ref_ option ref = ref NONE
+    val a : int A.mailbox option A.ref_ =
+      A.spawn (fn _ => fn NONE => got := A.ask (valOf (!peer)) SOME
+                        | SOME rep => A.send rep 20)
+    val () = peer := SOME (A.spawn (fn _ => fn NONE => ()
+                                             | SOME rep => A.send rep (1 + A.ask a SOME)))
+    val () = A.tell a NONE
+    val () = A.run ()
+    val () = checkInt "two actors asking each other" (21, !got)
+
+    val () = section "failures during an ask inside a behavior"
+    fun failing (spawn : bool A.behavior -> bool A.ref_) serve =
+      let
+        val () = A.system ()
+        val log = ref ([] : string list)
+        fun say s = log := s :: !log
+        val bad : int A.ref_ = A.spawn (fn _ => fn _ => raise Fail "bad")
+        val server : int A.mailbox A.ref_ = A.spawn (fn _ => fn rep => serve rep)
+        val asker = spawn (fn _ => fn withBad =>
+          ( if withBad then A.tell bad 0 else ()
+          ; say ("got" ^ Int.toString (A.ask server (fn r => r)))
+          ; say "end" ))
+        fun attempt () = (A.run (); say "quiet") handle Fail m => say m
+      in
+        A.tell asker true; attempt ();
+        A.tell asker false; attempt ();
+        List.rev (!log)
+      end
+    val unrelated = ["got7", "end", "bad", "got7", "end", "quiet"]
+    val () = checkStringList "unrelated failure escapes run, supervised asker"
+               (unrelated, failing A.supervise (fn rep => A.send rep 7))
+    val () = checkStringList "unrelated failure escapes run, unsupervised asker"
+               (unrelated, failing A.spawn (fn rep => A.send rep 7))
+    val () = checkStringList "target's own failure restarts a supervised asker"
+               (["bad", "quiet"],
+                failing A.supervise (fn _ => raise Fail "target"))
+    val () = checkStringList "target's own failure reaches an unsupervised asker"
+               (["target", "bad"],
+                failing A.spawn (fn _ => raise Fail "target"))
+
+    val () = section "system stops earlier actors"
+    val () = A.system ()
+    val got = ref 0
+    val old : int A.ref_ = A.spawn (fn _ => fn k => got := k)
+    val () = checkBool "alive before" (true, A.isAlive old)
+    val () = A.system ()
+    val () = checkBool "dead after" (false, A.isAlive old)
+    val () = A.tell old 1
+    val () = A.run ()
+    val () = checkInt "its messages are dropped" (0, !got)
   in Harness.run () end
 end
